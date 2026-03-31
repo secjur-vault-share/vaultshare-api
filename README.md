@@ -38,5 +38,6 @@ AI agent instructions for this codebase live in [`agents/`](agents/):
 | [`agents/TESTING.md`](agents/TESTING.md) | Testing strategy and pytest-django patterns |
 | [`agents/VERIFICATION.md`](agents/VERIFICATION.md) | Acceptance test suite and `make verify` scope |
 | [`agents/CODE_REVIEW.md`](agents/CODE_REVIEW.md) | Review persona, focus areas, and output format |
+| [`agents/LINTING.md`](agents/LINTING.md) | Resolving `ruff`/`mypy` errors — invoked after `make check` |
 
 All AI assistants working on this codebase must adhere strictly to these playbooks.
