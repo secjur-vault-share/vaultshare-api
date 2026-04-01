@@ -5,14 +5,14 @@ from apps.sharing.models import FileShare, FolderShare
 from apps.storage.serializers import FileSerializer
 
 
-class ShareCreateSerializer(serializers.Serializer):
+class ShareCreateSerializer(serializers.Serializer):  # type: ignore[misc]
     recipient_email = serializers.EmailField()
     permission = serializers.ChoiceField(
         choices=[(level.name, level.name) for level in PermissionLevel],
     )
 
 
-class FileShareSerializer(serializers.ModelSerializer):
+class FileShareSerializer(serializers.ModelSerializer):  # type: ignore[misc]
     shared_with_email = serializers.EmailField(source="shared_with.email", read_only=True)
     shared_by_email = serializers.EmailField(source="shared_by.email", read_only=True)
     file = FileSerializer(read_only=True)
@@ -29,7 +29,7 @@ class FileShareSerializer(serializers.ModelSerializer):
         ]
 
 
-class FolderShareSerializer(serializers.ModelSerializer):
+class FolderShareSerializer(serializers.ModelSerializer):  # type: ignore[misc]
     shared_with_email = serializers.EmailField(source="shared_with.email", read_only=True)
     shared_by_email = serializers.EmailField(source="shared_by.email", read_only=True)
     folder_id = serializers.UUIDField(source="folder.id", read_only=True)
@@ -48,6 +48,6 @@ class FolderShareSerializer(serializers.ModelSerializer):
         ]
 
 
-class SharedWithMeSerializer(serializers.Serializer):
+class SharedWithMeSerializer(serializers.Serializer):  # type: ignore[misc]
     files = FileShareSerializer(many=True)
     folders = FolderShareSerializer(many=True)

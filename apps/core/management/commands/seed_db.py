@@ -47,9 +47,7 @@ class Command(BaseCommand):
 
         self._seed_shares(demo, alice, bob)
 
-        self.stdout.write(
-            self.style.SUCCESS("Seed v2: Phase 4 sharing data seeded.")
-        )
+        self.stdout.write(self.style.SUCCESS("Seed v2: Phase 4 sharing data seeded."))
 
     def _reset(self) -> None:
         from apps.sharing.models import FileShare, FolderShare

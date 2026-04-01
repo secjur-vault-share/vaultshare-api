@@ -1,7 +1,7 @@
 import mimetypes
 import uuid
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from django.db import models
 from django.utils import timezone
@@ -39,14 +39,33 @@ class FileService:
         size_bytes = file_obj.tell()
         file_obj.seek(0)
 
-        file = File.objects.create(
-            name=safe_name,
-            owner=owner,
-            folder=folder,
-            mime_type=mime_type,
+        # Versioning logic: same name + same folder → creates new FileVersion, not a new File
+        existing_file = (
+            File.objects.filter(
+                name=safe_name,
+                owner=owner,
+                folder=folder,
+                deleted_at__isnull=True,
+            )
+            .select_related("current_version")
+            .first()
         )
 
-        version_number = 1
+        if existing_file:
+            file = existing_file
+            last_version = file.current_version
+            version_number = (last_version.version_number + 1) if last_version else 1
+            action = AuditAction.VERSION_CREATED
+        else:
+            file = File.objects.create(
+                name=safe_name,
+                owner=owner,
+                folder=folder,
+                mime_type=mime_type,
+            )
+            version_number = 1
+            action = AuditAction.UPLOAD
+
         storage_key = f"{owner.id}/{file.id}/{version_number}/{safe_name}"
 
         file_obj.seek(0)
@@ -66,7 +85,7 @@ class FileService:
 
         AuditService.append(
             actor=owner,
-            action=AuditAction.UPLOAD,
+            action=action,
             target_type="file",
             target_id=file.id,
             target_name=file.name,
@@ -141,18 +160,22 @@ class FileService:
         user: User,
         folder_id: uuid.UUID | str | None,
     ) -> models.QuerySet[File]:
+        from typing import Any
+
         from apps.sharing.models import FileShare
+
+        query_folder_id = cast(Any, folder_id)
 
         owned = File.objects.filter(
             owner=user,
-            folder_id=folder_id,
+            folder_id=query_folder_id,
             deleted_at__isnull=True,
         )
 
         shared_file_ids = FileShare.objects.filter(
             shared_with=user,
             revoked_at__isnull=True,
-            file__folder_id=folder_id,
+            file__folder_id=query_folder_id,
             file__deleted_at__isnull=True,
         ).values_list("file_id", flat=True)
 

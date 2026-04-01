@@ -18,7 +18,7 @@ from apps.sharing.services import ShareService
 from apps.storage.models import File, Folder
 
 
-class FileShareView(APIView):
+class FileShareView(APIView):  # type: ignore[misc]
     permission_classes = [IsAuthenticated]
 
     def post(self, request: Request, file_id: uuid.UUID) -> Response:
@@ -42,7 +42,7 @@ class FileShareView(APIView):
         )
 
 
-class FolderShareView(APIView):
+class FolderShareView(APIView):  # type: ignore[misc]
     permission_classes = [IsAuthenticated]
 
     def post(self, request: Request, folder_id: uuid.UUID) -> Response:
@@ -66,7 +66,7 @@ class FolderShareView(APIView):
         )
 
 
-class ShareRevokeView(APIView):
+class ShareRevokeView(APIView):  # type: ignore[misc]
     permission_classes = [IsAuthenticated]
 
     def delete(self, request: Request, share_id: uuid.UUID) -> Response:
@@ -83,7 +83,7 @@ class ShareRevokeView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class SharedWithMeView(APIView):
+class SharedWithMeView(APIView):  # type: ignore[misc]
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:

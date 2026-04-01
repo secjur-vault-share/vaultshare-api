@@ -1,7 +1,8 @@
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from django.db import IntegrityError, transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -38,6 +39,7 @@ class PermissionService:
         levels = []
 
         # 2. Direct share check
+        share_obj: FileShare | FolderShare | None
         if isinstance(target, File):
             share_obj = FileShare.objects.filter(
                 file=target, shared_with=user, revoked_at__isnull=True
@@ -65,15 +67,15 @@ class PermissionService:
                 shared_with=user,
                 revoked_at__isnull=True,
             )
-            for share_obj in inherited_shares:
-                level = getattr(PermissionLevel, share_obj.permission, None)
+            for inherited_share in inherited_shares:
+                level = getattr(PermissionLevel, inherited_share.permission, None)
                 if level:
                     levels.append(level)
 
         # 4. Conflict resolution
         if not levels:
             return None
-        return max(levels)
+        return cast(PermissionLevel, max(levels))
 
     @staticmethod
     def require(
@@ -117,6 +119,7 @@ class ShareService:
         from apps.sharing.models import FileShare, FolderShare
         from apps.storage.models import File
 
+        share: FileShare | FolderShare
         try:
             if isinstance(target, File):
                 share = FileShare.objects.create(
@@ -164,20 +167,24 @@ class ShareService:
         """
         from apps.sharing.models import FileShare, FolderShare
 
+        share: FileShare | FolderShare
+        target: File | Folder
         if target_type == "file":
             try:
-                share = FileShare.objects.select_related("file", "shared_with").get(
+                file_share = FileShare.objects.select_related("file", "shared_with").get(
                     pk=share_id, revoked_at__isnull=True
                 )
-                target = share.file
+                share = file_share
+                target = file_share.file
             except FileShare.DoesNotExist:
                 raise NotFound("Share not found.") from None
         elif target_type == "folder":
             try:
-                share = FolderShare.objects.select_related("folder", "shared_with").get(
+                folder_share = FolderShare.objects.select_related("folder", "shared_with").get(
                     pk=share_id, revoked_at__isnull=True
                 )
-                target = share.folder
+                share = folder_share
+                target = folder_share.folder
             except FolderShare.DoesNotExist:
                 raise NotFound("Share not found.") from None
         else:
@@ -201,7 +208,7 @@ class ShareService:
         )
 
     @staticmethod
-    def list_shared_with_me(user: User) -> dict:
+    def list_shared_with_me(user: User) -> dict[str, "QuerySet[FileShare] | QuerySet[FolderShare]"]:
         """
         Returns all active shares where the user is the recipient.
         Result: {"files": QuerySet[FileShare], "folders": QuerySet[FolderShare]}
