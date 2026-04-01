@@ -7,9 +7,9 @@ with domain-driven app boundaries and a strict service layer pattern.
 
 - **JWT Authentication** — email-first custom User model, register/login/refresh endpoints
 - **File Management** — upload, download (streaming), soft delete, folder-scoped listing
-- **File Versioning (partial)** — uploading a same-name file into the same folder
-  automatically creates a new `FileVersion`. Version listing and per-version download
-  endpoints are planned (Phase 5)
+- **File Versioning** — uploading a same-name file into the same folder
+  automatically creates a new `FileVersion`. Full support for listing versions
+  and downloading specific historical versions via dedicated endpoints.
 - **Sharing & Permissions** — file and folder sharing with three permission levels
   (Viewer, Editor, Owner). Permission inheritance from folders to their contents.
   "Most permissive wins" conflict resolution
@@ -62,6 +62,8 @@ Files
   GET    /files/{id}/                          # File metadata
   DELETE /files/{id}/                          # Soft delete
   GET    /files/{id}/download/                 # Download current version
+  GET    /files/{id}/versions/                 # List all versions
+  GET    /files/{id}/versions/{n}/download/    # Download specific version
 
 Sharing
   POST   /shares/files/{file_id}/              # Share a file
@@ -88,7 +90,7 @@ make up              # Start the entire platform (DB, Redis, API, Frontend, Cele
 make down            # Stop all services
 make test            # Run unit and integration tests (excludes acceptance)
 make test-coverage   # Run tests with HTML coverage report
-make seed            # Populate DB with demo data (5 users, shared files, audit entries)
+make seed            # Populate DB with demo data (3 users, versioned files, shares, audit)
 make verify          # Run acceptance tests against the live stack
 make check           # Ruff + Mypy — read-only CI gate
 make format          # Ruff auto-fix + format
@@ -139,10 +141,6 @@ using the folder walk.
 
 ## What I'd Do Next
 
-- **Version history endpoints** — wire up `GET /files/{id}/versions/` and
-  `GET /files/{id}/versions/{n}/download/` using the existing `FileVersion` model and
-  `StorageBackend.stream()`. The versioning service logic already creates new versions
-  on same-name upload; only the API surface is missing.
 - **Streaming ZIP for folders** — implement `FolderService.walk_tree()` as a generator
   feeding `stream-zip` via `StreamingHttpResponse`. Avoids holding the entire archive
   in memory. For folders >500MB, defer to a Celery task that writes the ZIP to storage

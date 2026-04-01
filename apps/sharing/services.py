@@ -1,5 +1,5 @@
 import uuid
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
@@ -24,21 +24,32 @@ class PermissionService:
         or None if no access.
 
         Resolution order:
-        1. Owner → OWNER
-        2. Direct share on the target (FileShare or FolderShare)
-        3. Inherited share from parent folder (FolderShare on any ancestor)
-        4. Most permissive wins across all sources
+        1. Owner of target → OWNER
+        2. Owner of any ancestor folder → OWNER
+        3. Direct share on the target (FileShare or FolderShare)
+        4. Inherited share from parent folder (FolderShare on any ancestor)
+        5. Most permissive wins across all sources
         """
-        # 1. Owner check
-        if target.owner_id == user.pk:
-            return PermissionLevel.OWNER
-
         from apps.sharing.models import FileShare, FolderShare
         from apps.storage.models import File
 
-        levels = []
+        # 1 & 2. Owner checks (including ancestors)
+        # Note: This loop incurs O(N) queries due to Adjacency List.
+        # This is a documented trade-off in the V1 hierarchy.
+        ancestor_ids = []
+        current = target.folder if isinstance(target, File) else target.parent
+        while current is not None:
+            if current.owner_id == user.pk:
+                return PermissionLevel.OWNER
+            ancestor_ids.append(current.pk)
+            current = current.parent
 
-        # 2. Direct share check
+        if target.owner_id == user.pk:
+            return PermissionLevel.OWNER
+
+        levels: list[PermissionLevel] = []
+
+        # 3. Direct share check
         share_obj: FileShare | FolderShare | None
         if isinstance(target, File):
             share_obj = FileShare.objects.filter(
@@ -54,13 +65,7 @@ class PermissionService:
             if level:
                 levels.append(level)
 
-        # 3. Inherited folder share check
-        ancestor_ids = []
-        current = target.folder if isinstance(target, File) else target.parent
-        while current is not None:
-            ancestor_ids.append(current.pk)
-            current = current.parent
-
+        # 4. Inherited folder share check
         if ancestor_ids:
             inherited_shares = FolderShare.objects.filter(
                 folder_id__in=ancestor_ids,
@@ -72,10 +77,10 @@ class PermissionService:
                 if level:
                     levels.append(level)
 
-        # 4. Conflict resolution
+        # 5. Conflict resolution
         if not levels:
             return None
-        return cast(PermissionLevel, max(levels))
+        return max(levels)
 
     @staticmethod
     def require(

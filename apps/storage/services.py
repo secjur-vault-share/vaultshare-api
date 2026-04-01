@@ -3,7 +3,7 @@ import uuid
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -19,6 +19,7 @@ from .models import File, FileVersion, Folder
 
 class FileService:
     @staticmethod
+    @transaction.atomic
     def upload(
         *,
         owner: User,
@@ -46,7 +47,7 @@ class FileService:
                 folder=folder,
                 deleted_at__isnull=True,
             )
-            .select_related("current_version")
+            .select_for_update()
             .first()
         )
 
@@ -59,14 +60,32 @@ class FileService:
             version_number = (last_version.version_number + 1) if last_version else 1
             action = AuditAction.VERSION_CREATED
         else:
-            file = File.objects.create(
-                name=safe_name,
-                owner=owner,
-                folder=folder,
-                mime_type=mime_type,
-            )
-            version_number = 1
-            action = AuditAction.UPLOAD
+            try:
+                # Use a sub-transaction to handle the IntegrityError gracefully
+                with transaction.atomic():
+                    file = File.objects.create(
+                        name=safe_name,
+                        owner=owner,
+                        folder=folder,
+                        mime_type=mime_type,
+                    )
+                version_number = 1
+                action = AuditAction.UPLOAD
+            except IntegrityError:
+                # Race condition: someone else created the file with the same name simultaneously
+                file = (
+                    File.objects.select_for_update()
+                    .filter(
+                        name=safe_name,
+                        folder=folder,
+                        deleted_at__isnull=True,
+                    )
+                    .get()
+                )
+                PermissionService.require(owner, file, PermissionLevel.EDITOR)
+                last_version = file.current_version
+                version_number = (last_version.version_number + 1) if last_version else 1
+                action = AuditAction.VERSION_CREATED
 
         storage_key = f"{owner.id}/{file.id}/{version_number}/{safe_name}"
 
