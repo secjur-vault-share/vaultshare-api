@@ -40,26 +40,45 @@ class FileService:
         size_bytes = file_obj.tell()
         file_obj.seek(0)
 
-        # Versioning logic: same name + same folder → creates new FileVersion, not a new File
-        existing_file = (
-            File.objects.filter(
-                name=safe_name,
-                folder=folder,
-                deleted_at__isnull=True,
-            )
-            .select_for_update()
-            .first()
+        # 1. Search for potential files to version (same name in same folder)
+        candidates = File.objects.select_for_update().filter(
+            name=safe_name,
+            folder=folder,
+            deleted_at__isnull=True,
         )
 
+        existing_file = None
+
+        # Priority 1: A file with this name that the uploader owns.
+        for cand in candidates:
+            if cand.owner_id == owner.pk:
+                existing_file = cand
+                break
+
+        # Priority 2: A file with this name that the uploader has EDITOR access to.
+        # This handles the case where an editor versions another user's file.
+        if not existing_file:
+            for cand in candidates:
+                effective = PermissionService.resolve(owner, cand)
+                if effective and effective >= PermissionLevel.EDITOR:
+                    existing_file = cand
+                    break
+
         if existing_file:
-            # If file exists, the uploader MUST have EDITOR permission on THAT specific file
-            # to create a new version.
+            # If we found a file to version, we MUST have EDITOR permission on it.
+            # (Already checked in Priority 2, but require handles the audit 
+            # path if needed)
             PermissionService.require(owner, existing_file, PermissionLevel.EDITOR)
             file = existing_file
             last_version = file.current_version
             version_number = (last_version.version_number + 1) if last_version else 1
             action = AuditAction.VERSION_CREATED
         else:
+            # 2. Creating a NEW file.
+            if folder:
+                # To create a NEW file in a folder, the user MUST have EDITOR permission on the folder.
+                PermissionService.require(owner, folder, PermissionLevel.EDITOR)
+
             try:
                 # Use a sub-transaction to handle the IntegrityError gracefully
                 with transaction.atomic():
@@ -72,17 +91,17 @@ class FileService:
                 version_number = 1
                 action = AuditAction.UPLOAD
             except IntegrityError:
-                # Race condition: someone else created the file with the same name simultaneously
+                # Race condition: someone (likely the same uploader) created the file simultaneously
                 file = (
                     File.objects.select_for_update()
                     .filter(
                         name=safe_name,
                         folder=folder,
+                        owner=owner,
                         deleted_at__isnull=True,
                     )
                     .get()
                 )
-                PermissionService.require(owner, file, PermissionLevel.EDITOR)
                 last_version = file.current_version
                 version_number = (last_version.version_number + 1) if last_version else 1
                 action = AuditAction.VERSION_CREATED
