@@ -12,7 +12,7 @@ from apps.sharing.constants import PermissionLevel
 from apps.sharing.services import PermissionService
 
 from .models import File, Folder
-from .serializers import FileSerializer, UploadSerializer
+from .serializers import FileSerializer, FileVersionSerializer, UploadSerializer
 from .services import FileService
 
 
@@ -78,6 +78,30 @@ class FileDownloadView(APIView):  # type: ignore[misc]
         file, version, stream = FileService.download(
             user=request.user,
             file_id=pk,
+            ip=get_client_ip(request),
+        )
+        response = StreamingHttpResponse(
+            stream, content_type=file.mime_type or "application/octet-stream"
+        )
+        response["Content-Disposition"] = f'attachment; filename="{file.name}"'
+        return response
+
+
+class FileVersionListView(APIView):  # type: ignore[misc]
+    def get(self, request: Request, pk: uuid.UUID) -> Response:
+        versions = FileService.list_versions(
+            user=request.user,
+            file_id=pk,
+        )
+        return Response({"data": FileVersionSerializer(versions, many=True).data})
+
+
+class FileVersionDownloadView(APIView):  # type: ignore[misc]
+    def get(self, request: Request, pk: uuid.UUID, version_number: int) -> StreamingHttpResponse:
+        file, version, stream = FileService.download_version(
+            user=request.user,
+            file_id=pk,
+            version_number=version_number,
             ip=get_client_ip(request),
         )
         response = StreamingHttpResponse(
