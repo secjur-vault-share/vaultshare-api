@@ -9,7 +9,7 @@ down:
 	docker compose -f $(COMPOSE_FILE) down
 
 test:
-	docker compose -f $(COMPOSE_FILE) exec -T api pytest
+	docker compose -f $(COMPOSE_FILE) exec -T api pytest --ignore=tests/acceptance
 
 test-coverage:
 	docker compose -f $(COMPOSE_FILE) exec -T api pytest --cov=. --cov-report=html

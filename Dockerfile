@@ -10,7 +10,7 @@ ENV PYTHONUNBUFFERED=1
 
 COPY pyproject.toml ./
 
-RUN uv pip install --system django djangorestframework djangorestframework-simplejwt psycopg[binary] celery redis structlog django-environ django-cors-headers pytest-django pytest ruff mypy django-stubs
+RUN uv pip install --system django djangorestframework djangorestframework-simplejwt psycopg[binary] celery redis structlog django-environ django-cors-headers pytest-django pytest ruff mypy django-stubs httpx
 
 COPY . .
 
