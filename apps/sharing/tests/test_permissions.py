@@ -119,3 +119,20 @@ class TestPermissionService:
         # Should raise for OWNER
         with pytest.raises(PermissionDenied):
             PermissionService.require(other_user, folder, PermissionLevel.OWNER)
+
+    def test_folder_owner_inherits_owner_on_files_uploaded_by_editors(
+        self, user: User, other_user: User, folder: Folder
+    ) -> None:
+        # Give other_user EDITOR permission on folder
+        FolderShare.objects.create(
+            folder=folder,
+            shared_with=other_user,
+            shared_by=user,
+            permission="EDITOR",
+        )
+
+        # other_user uploads a file to the folder
+        file = File.objects.create(name="editor_file.txt", owner=other_user, folder=folder)
+
+        # Folder owner (user) should have OWNER permission on this file
+        assert PermissionService.resolve(user, file) == PermissionLevel.OWNER

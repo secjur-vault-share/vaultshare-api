@@ -17,6 +17,7 @@ class AuditAction(models.TextChoices):
     LINK_GENERATED = "LINK_GENERATED"
     LINK_ACCESSED = "LINK_ACCESSED"
     PERMISSION_CHANGED = "PERMISSION_CHANGED"
+    VERSION_DOWNLOADED = "VERSION_DOWNLOADED"
 
 
 class AuditLogQuerySet(models.QuerySet["AuditLog"]):

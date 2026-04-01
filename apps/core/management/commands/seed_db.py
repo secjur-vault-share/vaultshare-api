@@ -21,6 +21,32 @@ SEED_FILES = [
     ("notes.txt", b"Phase 4 seed data - sharing and permissions demo."),
 ]
 
+VERSIONED_FILES = [
+    # (owner_email, filename, [version_contents])
+    (
+        "demo@vaultshare.io",
+        "readme.txt",
+        [
+            b"Welcome to VaultShare. This is version 2 of the readme.",
+            b"Welcome to VaultShare. Version 3 \u2014 final draft.",
+        ],
+    ),
+    (
+        "demo@vaultshare.io",
+        "report.pdf",
+        [
+            b"%PDF-1.4 updated report content \u2014 version 2",
+        ],
+    ),
+    (
+        "alice@vaultshare.io",
+        "data.csv",
+        [
+            b"id,name,value\n1,alpha,110\n2,beta,210\n3,gamma,310\n4,delta,400",
+        ],
+    ),
+]
+
 
 class Command(BaseCommand):
     help = "Seed the database with demo data (Phase 4: sharing)"
@@ -46,8 +72,9 @@ class Command(BaseCommand):
         self._seed_files(bob, SEED_FILES[4:])
 
         self._seed_shares(demo, alice, bob)
+        self._seed_versions(users)
 
-        self.stdout.write(self.style.SUCCESS("Seed v2: Phase 4 sharing data seeded."))
+        self.stdout.write(self.style.SUCCESS("Seed v3: Phase 5 versioning data seeded."))
 
     def _reset(self) -> None:
         from apps.sharing.models import FileShare, FolderShare
@@ -160,3 +187,29 @@ class Command(BaseCommand):
                 ip="127.0.0.1",
             )
             self.stdout.write(f"  Revoked: {logo.name} share (demo -> bob)")
+
+    def _seed_versions(self, users: dict[str, User]) -> None:
+        from apps.storage.models import File
+
+        for owner_email, filename, version_contents in VERSIONED_FILES:
+            owner = users[owner_email]
+            file = File.objects.filter(owner=owner, name=filename, deleted_at__isnull=True).first()
+            if file is None:
+                self.stdout.write(f"  Skipping versions: {filename} not found for {owner_email}")
+                continue
+
+            existing_count = file.versions.count()
+            expected_count = len(version_contents) + 1  # +1 for initial upload from phase 4
+            if existing_count >= expected_count:
+                self.stdout.write(f"  Versions already seeded for: {filename}")
+                continue
+
+            for content in version_contents:
+                FileService.upload(
+                    owner=owner,
+                    file_obj=io.BytesIO(content),
+                    name=filename,
+                    folder=None,
+                    ip="127.0.0.1",
+                )
+                self.stdout.write(f"  Uploaded new version of: {filename} for {owner_email}")

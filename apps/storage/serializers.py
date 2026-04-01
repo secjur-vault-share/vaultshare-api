@@ -11,6 +11,7 @@ class FileVersionSerializer(serializers.ModelSerializer):  # type: ignore[misc]
 
 class FileSerializer(serializers.ModelSerializer):  # type: ignore[misc]
     current_version = FileVersionSerializer(read_only=True)
+    version_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = File
@@ -20,6 +21,7 @@ class FileSerializer(serializers.ModelSerializer):  # type: ignore[misc]
             "mime_type",
             "folder",
             "current_version",
+            "version_count",
             "created_at",
             "updated_at",
         ]

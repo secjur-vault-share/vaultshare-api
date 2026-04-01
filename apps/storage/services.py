@@ -3,7 +3,7 @@ import uuid
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -19,6 +19,7 @@ from .models import File, FileVersion, Folder
 
 class FileService:
     @staticmethod
+    @transaction.atomic
     def upload(
         *,
         owner: User,
@@ -43,28 +44,48 @@ class FileService:
         existing_file = (
             File.objects.filter(
                 name=safe_name,
-                owner=owner,
                 folder=folder,
                 deleted_at__isnull=True,
             )
-            .select_related("current_version")
+            .select_for_update()
             .first()
         )
 
         if existing_file:
+            # If file exists, the uploader MUST have EDITOR permission on THAT specific file
+            # to create a new version.
+            PermissionService.require(owner, existing_file, PermissionLevel.EDITOR)
             file = existing_file
             last_version = file.current_version
             version_number = (last_version.version_number + 1) if last_version else 1
             action = AuditAction.VERSION_CREATED
         else:
-            file = File.objects.create(
-                name=safe_name,
-                owner=owner,
-                folder=folder,
-                mime_type=mime_type,
-            )
-            version_number = 1
-            action = AuditAction.UPLOAD
+            try:
+                # Use a sub-transaction to handle the IntegrityError gracefully
+                with transaction.atomic():
+                    file = File.objects.create(
+                        name=safe_name,
+                        owner=owner,
+                        folder=folder,
+                        mime_type=mime_type,
+                    )
+                version_number = 1
+                action = AuditAction.UPLOAD
+            except IntegrityError:
+                # Race condition: someone else created the file with the same name simultaneously
+                file = (
+                    File.objects.select_for_update()
+                    .filter(
+                        name=safe_name,
+                        folder=folder,
+                        deleted_at__isnull=True,
+                    )
+                    .get()
+                )
+                PermissionService.require(owner, file, PermissionLevel.EDITOR)
+                last_version = file.current_version
+                version_number = (last_version.version_number + 1) if last_version else 1
+                action = AuditAction.VERSION_CREATED
 
         storage_key = f"{owner.id}/{file.id}/{version_number}/{safe_name}"
 
@@ -199,4 +220,65 @@ class FileService:
                     )
                     qs = (qs | folder_files).distinct()
 
-        return qs.select_related("current_version")
+        return qs.select_related("current_version").annotate(version_count=models.Count("versions"))
+
+    @staticmethod
+    def list_versions(
+        *,
+        user: User,
+        file_id: uuid.UUID,
+    ) -> models.QuerySet[FileVersion]:
+        """
+        Returns all versions of a file, ordered by version_number ascending.
+        Requires at least VIEWER permission on the file.
+        Does NOT write an audit entry — listing versions is a read-only metadata
+        operation equivalent to loading file metadata.
+        """
+        try:
+            file = File.objects.get(pk=file_id, deleted_at__isnull=True)
+        except File.DoesNotExist:
+            raise NotFound("File not found.") from None
+
+        PermissionService.require(user, file, PermissionLevel.VIEWER)
+
+        return file.versions.order_by("version_number")
+
+    @staticmethod
+    def download_version(
+        *,
+        user: User,
+        file_id: uuid.UUID,
+        version_number: int,
+        ip: str | None,
+    ) -> tuple[File, FileVersion, BinaryIO]:
+        """
+        Downloads a specific version of a file by version number.
+        Requires at least VIEWER permission on the file.
+        Emits AuditAction.VERSION_DOWNLOADED.
+        """
+        try:
+            file = File.objects.get(pk=file_id, deleted_at__isnull=True)
+        except File.DoesNotExist:
+            raise NotFound("File not found.") from None
+
+        PermissionService.require(user, file, PermissionLevel.VIEWER)
+
+        try:
+            version = file.versions.get(version_number=version_number)
+        except FileVersion.DoesNotExist:
+            raise NotFound(f"Version {version_number} not found.") from None
+
+        backend = get_storage_backend()
+        stream = backend.retrieve(version.storage_key)
+
+        AuditService.append(
+            actor=user,
+            action=AuditAction.VERSION_DOWNLOADED,
+            target_type="file",
+            target_id=file.id,
+            target_name=file.name,
+            ip=ip,
+            version_number=version_number,
+        )
+
+        return file, version, stream

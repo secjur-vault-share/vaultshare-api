@@ -137,3 +137,129 @@ def test_audit_log_on_download(client_a: APIClient, user_a: User) -> None:
     client_a.get(f"/api/v1/files/{file_id}/download/")
 
     assert AuditLog.objects.filter(target_id=file_id, action=AuditAction.DOWNLOAD).exists()
+
+
+def test_version_list_endpoint(client_a: APIClient, user_a: User) -> None:
+    name = _unique_name()
+    upload = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v1"), "name": name},
+        format="multipart",
+    )
+    file_id = upload.json()["data"]["id"]
+
+    client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v2"), "name": name},
+        format="multipart",
+    )
+
+    resp = client_a.get(f"/api/v1/files/{file_id}/versions/")
+    assert resp.status_code == 200
+    versions = resp.json()["data"]
+    assert len(versions) == 2
+    assert [v["version_number"] for v in versions] == [1, 2]
+
+
+def test_version_download_endpoint_returns_v1_bytes(client_a: APIClient, user_a: User) -> None:
+    name = _unique_name()
+    client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"first"), "name": name},
+        format="multipart",
+    )
+    upload2 = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"second"), "name": name},
+        format="multipart",
+    )
+    file_id = upload2.json()["data"]["id"]
+
+    resp = client_a.get(f"/api/v1/files/{file_id}/versions/1/download/")
+    assert resp.status_code == 200
+    assert resp.getvalue() == b"first"
+
+
+def test_version_download_endpoint_returns_v2_bytes(client_a: APIClient, user_a: User) -> None:
+    name = _unique_name()
+    client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"first"), "name": name},
+        format="multipart",
+    )
+    upload2 = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"second"), "name": name},
+        format="multipart",
+    )
+    file_id = upload2.json()["data"]["id"]
+
+    resp = client_a.get(f"/api/v1/files/{file_id}/versions/2/download/")
+    assert resp.status_code == 200
+    assert resp.getvalue() == b"second"
+
+
+def test_version_list_returns_403_for_non_owner_without_share(
+    client_a: APIClient, client_b: APIClient, user_a: User
+) -> None:
+    name = _unique_name()
+    upload = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v1"), "name": name},
+        format="multipart",
+    )
+    file_id = upload.json()["data"]["id"]
+
+    resp = client_b.get(f"/api/v1/files/{file_id}/versions/")
+    assert resp.status_code == 403
+
+
+def test_version_download_returns_403_for_non_owner_without_share(
+    client_a: APIClient, client_b: APIClient, user_a: User
+) -> None:
+    name = _unique_name()
+    upload = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v1"), "name": name},
+        format="multipart",
+    )
+    file_id = upload.json()["data"]["id"]
+
+    resp = client_b.get(f"/api/v1/files/{file_id}/versions/1/download/")
+    assert resp.status_code == 403
+
+
+def test_version_download_returns_404_for_invalid_version(
+    client_a: APIClient, user_a: User
+) -> None:
+    name = _unique_name()
+    upload = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v1"), "name": name},
+        format="multipart",
+    )
+    file_id = upload.json()["data"]["id"]
+
+    resp = client_a.get(f"/api/v1/files/{file_id}/versions/99/download/")
+    assert resp.status_code == 404
+
+
+def test_file_serializer_includes_version_count(client_a: APIClient, user_a: User) -> None:
+    name = _unique_name()
+    upload1 = client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v1"), "name": name},
+        format="multipart",
+    )
+    file_id = upload1.json()["data"]["id"]
+
+    client_a.post(
+        "/api/v1/files/",
+        {"file": io.BytesIO(b"v2"), "name": name},
+        format="multipart",
+    )
+
+    resp = client_a.get("/api/v1/files/")
+    files = resp.json()["data"]
+    target = next(f for f in files if f["id"] == file_id)
+    assert target["version_count"] == 2
