@@ -1,9 +1,12 @@
-.PHONY: up down test test-coverage seed verify check format logs shell
+.PHONY: up down test test-coverage seed verify check format logs shell createsuperuser
 
 COMPOSE_FILE = ../vaultshare-infra/docker-compose.yml
 
 shell:
 	docker compose -f $(COMPOSE_FILE) exec api python manage.py shell
+
+createsuperuser:
+	docker compose -f $(COMPOSE_FILE) exec api python manage.py createsuperuser
 
 up:
 	docker compose -f $(COMPOSE_FILE) up -d --build

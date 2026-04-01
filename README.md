@@ -15,6 +15,9 @@ with domain-driven app boundaries and a strict service layer pattern.
   "Most permissive wins" conflict resolution
 - **Append-Only Audit Trail** — every meaningful action is recorded. `AuditLog` is
   immutable at the model level (`save`, `delete`, and QuerySet `update`/`delete` all raise)
+- **Django Admin UI** — a premium management interface for system operators to
+  manage users, browse file structures, audit shares, and view activity logs. All
+  sensitive operations (uploads, sharing) route through the existing service layer.
 - **Storage Abstraction** — `StorageBackend` ABC with `LocalDiskBackend` (full) and
   `S3Backend` (stub with `boto3` mapping)
 - **Structured Logging** — `structlog` with JSON output, `request_id` propagation via
@@ -73,6 +76,9 @@ Sharing
 
 Audit
   GET    /audit/?target_id={id}&target_type=file|folder  # Activity log (owner only)
+
+System UI
+  GET    /admin/                               # Django Admin dashboard (staff only)
 ```
 
 All responses use a consistent envelope: `{ "data": { ... } }` or
@@ -96,6 +102,7 @@ make check           # Ruff + Mypy — read-only CI gate
 make format          # Ruff auto-fix + format
 make logs            # Tail all container logs
 make shell           # Django shell inside the API container
+make createsuperuser # Create a staff account for the admin panel
 ```
 
 ## Testing

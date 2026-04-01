@@ -17,7 +17,7 @@ class AuditLogAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         "ip_address",
     ]
     search_fields = ["actor__email", "target_name", "action"]
-    list_filter = ["action", "target_type"]
+    list_filter = ["action", "target_type", "created_at"]
     readonly_fields = [f.name for f in AuditLog._meta.get_fields() if hasattr(f, "name")]
 
     def has_add_permission(self, request: HttpRequest) -> bool:
