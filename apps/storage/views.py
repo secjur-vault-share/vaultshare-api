@@ -2,7 +2,7 @@ import uuid
 
 from django.http import StreamingHttpResponse
 from rest_framework import status
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -32,12 +32,10 @@ class FileListCreateView(APIView):  # type: ignore[misc]
 
         folder = None
         if folder_id:
-            try:
-                folder = Folder.objects.get(
-                    pk=folder_id, owner=request.user, deleted_at__isnull=True
-                )
-            except Folder.DoesNotExist:
-                raise PermissionDenied("Folder not found or access denied.") from None
+            folder = Folder.objects.filter(pk=folder_id, deleted_at__isnull=True).first()
+            if not folder:
+                raise NotFound("Folder not found.")
+            PermissionService.require(request.user, folder, PermissionLevel.EDITOR)
 
         file = FileService.upload(
             owner=request.user,

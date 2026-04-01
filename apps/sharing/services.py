@@ -1,7 +1,7 @@
 import uuid
 from typing import TYPE_CHECKING
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
@@ -39,17 +39,18 @@ class PermissionService:
 
         # 2. Direct share check
         if isinstance(target, File):
-            share = FileShare.objects.filter(
+            share_obj = FileShare.objects.filter(
                 file=target, shared_with=user, revoked_at__isnull=True
             ).first()
-            if share:
-                levels.append(PermissionLevel[share.permission])
         else:
-            share = FolderShare.objects.filter(
+            share_obj = FolderShare.objects.filter(
                 folder=target, shared_with=user, revoked_at__isnull=True
             ).first()
-            if share:
-                levels.append(PermissionLevel[share.permission])
+
+        if share_obj:
+            level = getattr(PermissionLevel, share_obj.permission, None)
+            if level:
+                levels.append(level)
 
         # 3. Inherited folder share check
         ancestor_ids = []
@@ -64,13 +65,15 @@ class PermissionService:
                 shared_with=user,
                 revoked_at__isnull=True,
             )
-            for share in inherited_shares:
-                levels.append(PermissionLevel[share.permission])
+            for share_obj in inherited_shares:
+                level = getattr(PermissionLevel, share_obj.permission, None)
+                if level:
+                    levels.append(level)
 
         # 4. Conflict resolution
         if not levels:
             return None
-        return PermissionLevel(max(level.value for level in levels))
+        return max(levels)
 
     @staticmethod
     def require(
@@ -89,6 +92,7 @@ class PermissionService:
 
 class ShareService:
     @staticmethod
+    @transaction.atomic
     def share(
         *,
         owner: User,
@@ -140,15 +144,14 @@ class ShareService:
             target_id=target.id,
             target_name=target.name,
             ip=ip,
-            metadata={
-                "shared_with": recipient.email,
-                "permission": permission.name,
-            },
+            shared_with=recipient.email,
+            permission=permission.name,
         )
 
         return share
 
     @staticmethod
+    @transaction.atomic
     def revoke(
         *,
         owner: User,
@@ -192,11 +195,9 @@ class ShareService:
             target_id=target.id,
             target_name=target.name,
             ip=ip,
-            metadata={
-                "revoked_share_id": str(share_id),
-                "revoked_user": share.shared_with.email,
-                "permission": share.permission,
-            },
+            revoked_share_id=str(share_id),
+            revoked_user=share.shared_with.email,
+            permission=share.permission,
         )
 
     @staticmethod
