@@ -8,6 +8,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.utils import get_client_ip
+from apps.sharing.constants import PermissionLevel
+from apps.sharing.services import PermissionService
 
 from .models import File, Folder
 from .serializers import FileSerializer, UploadSerializer
@@ -60,8 +62,7 @@ class FileDetailView(APIView):  # type: ignore[misc]
         except File.DoesNotExist:
             raise NotFound("File not found.") from None
 
-        if file.owner_id != request.user.pk:
-            raise PermissionDenied("You do not have permission to access this file.")
+        PermissionService.require(request.user, file, PermissionLevel.VIEWER)
 
         return Response({"data": FileSerializer(file).data})
 

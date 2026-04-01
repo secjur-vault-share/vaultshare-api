@@ -1,9 +1,11 @@
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.storage.models import File
+from apps.sharing.constants import PermissionLevel
+from apps.sharing.services import PermissionService
+from apps.storage.models import File, Folder
 
 from .models import AuditLog
 from .serializers import AuditLogSerializer
@@ -18,9 +20,16 @@ class AuditLogListView(APIView):  # type: ignore[misc]
             raise ValidationError("Both 'target_id' and 'target_type' are required.")
 
         if target_type == "file":
-            if not File.objects.filter(pk=target_id, owner=request.user).exists():
-                raise PermissionDenied("You do not have access to this resource.")
-        elif target_type in ("folder", "public_link"):
+            file = File.objects.filter(pk=target_id, deleted_at__isnull=True).first()
+            if file is None:
+                raise NotFound("File not found.")
+            PermissionService.require(request.user, file, PermissionLevel.OWNER)
+        elif target_type == "folder":
+            folder = Folder.objects.filter(pk=target_id, deleted_at__isnull=True).first()
+            if folder is None:
+                raise NotFound("Folder not found.")
+            PermissionService.require(request.user, folder, PermissionLevel.OWNER)
+        elif target_type == "public_link":
             raise PermissionDenied("Audit access for this target_type is not yet implemented.")
         else:
             raise ValidationError(f"Unknown target_type: {target_type}")

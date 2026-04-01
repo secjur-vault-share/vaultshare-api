@@ -3,13 +3,15 @@ import uuid
 from pathlib import Path
 from typing import BinaryIO
 
-from django.db.models import QuerySet
+from django.db import models
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 
 from apps.accounts.models import User
 from apps.audit.models import AuditAction
 from apps.audit.services import AuditService
+from apps.sharing.constants import PermissionLevel
+from apps.sharing.services import PermissionService
 
 from .backends import get_storage_backend
 from .models import File, FileVersion, Folder
@@ -87,9 +89,7 @@ class FileService:
         except File.DoesNotExist:
             raise NotFound("File not found.") from None
 
-        # Phase 3 inline ownership check (replaced by PermissionService in Phase 4)
-        if file.owner_id != user.pk:
-            raise PermissionDenied("You do not have permission to access this file.")
+        PermissionService.require(user, file, PermissionLevel.VIEWER)
 
         version = file.current_version
         if version is None:
@@ -121,9 +121,7 @@ class FileService:
         except File.DoesNotExist:
             raise NotFound("File not found.") from None
 
-        # Phase 3 inline ownership check (replaced by PermissionService in Phase 4)
-        if file.owner_id != user.pk:
-            raise PermissionDenied("You do not have permission to delete this file.")
+        PermissionService.require(user, file, PermissionLevel.OWNER)
 
         file.deleted_at = timezone.now()
         file.save()
@@ -142,13 +140,40 @@ class FileService:
         *,
         user: User,
         folder_id: uuid.UUID | str | None,
-    ) -> QuerySet[File]:
-        qs = File.objects.filter(
+    ) -> models.QuerySet[File]:
+        from apps.sharing.models import FileShare
+
+        owned = File.objects.filter(
             owner=user,
+            folder_id=folder_id,
             deleted_at__isnull=True,
         )
+
+        shared_file_ids = FileShare.objects.filter(
+            shared_with=user,
+            revoked_at__isnull=True,
+            file__folder_id=folder_id,
+            file__deleted_at__isnull=True,
+        ).values_list("file_id", flat=True)
+
+        shared = File.objects.filter(
+            pk__in=shared_file_ids,
+            deleted_at__isnull=True,
+        )
+
+        qs = (owned | shared).distinct()
+
+        # Check if user has a folder share granting access to this folder
         if folder_id is not None:
-            qs = qs.filter(folder_id=folder_id)
-        else:
-            qs = qs.filter(folder__isnull=True)
+            folder = Folder.objects.filter(pk=folder_id, deleted_at__isnull=True).first()
+            if folder is not None:
+                effective = PermissionService.resolve(user, folder)
+                if effective is not None:
+                    # User has access to the folder — show all active files in it
+                    folder_files = File.objects.filter(
+                        folder_id=folder_id,
+                        deleted_at__isnull=True,
+                    )
+                    qs = (qs | folder_files).distinct()
+
         return qs.select_related("current_version")
