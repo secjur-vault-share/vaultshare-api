@@ -1,6 +1,9 @@
-.PHONY: up down test test-coverage seed verify check format logs
+.PHONY: up down test test-coverage seed verify check format logs shell
 
 COMPOSE_FILE = ../vaultshare-infra/docker-compose.yml
+
+shell:
+	docker compose -f $(COMPOSE_FILE) exec api python manage.py shell
 
 up:
 	docker compose -f $(COMPOSE_FILE) up -d --build
